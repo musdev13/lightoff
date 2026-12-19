@@ -417,27 +417,60 @@ fn has_flag(args: &[String], flag: &str) -> bool {
 }
 
 async fn fetch(args: &[String], json_output: bool) -> Result<()> {
-    let positional: Vec<&String> = args
-        .iter()
-        .filter(|arg| arg.as_str() != "-j")
-        .collect();
+    let mut positional: Vec<&str> = Vec::new();
+    let mut profile = DEFAULT_PROFILE.to_string();
 
-    if positional.len() < 3 {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+
+        if arg == "-j" {
+            i += 1;
+            continue;
+        }
+
+        if arg == "--profile" {
+            i += 1;
+
+            if i >= args.len() {
+                return Err(anyhow!("После --profile укажи путь к профилю"));
+            }
+
+            profile = args[i].clone();
+            i += 1;
+            continue;
+        }
+
+        if let Some(value) = arg.strip_prefix("--profile=") {
+            if value.is_empty() {
+                return Err(anyhow!("Укажи путь после --profile="));
+            }
+
+            profile = value.to_string();
+            i += 1;
+            continue;
+        }
+
+        positional.push(arg);
+        i += 1;
+    }
+
+    if positional.len() != 3 {
         return Err(anyhow!(
-            "Использование: lightoff fetch <city> <street> <house> [-j]"
+            "Использование: lightoff fetch <city> <street> <house> [--profile PATH] [-j]"
         ));
     }
 
-    let city = positional[0];
-    let street = positional[1];
-    let house = positional[2];
+    let (city, street, house) = (
+        positional[0],
+        positional[1],
+        positional[2],
+    );
 
     println!("Подключение к Floorp...");
-
-    let mut client = Lightoff::connect(DEFAULT_PROFILE).await?;
+    let mut client = Lightoff::connect(&profile).await?;
 
     println!("Получение графика...");
-
     let result = client.search(city, street, house).await;
 
     client.close().await;
@@ -449,7 +482,6 @@ async fn fetch(args: &[String], json_output: bool) -> Result<()> {
     }
 
     let path = save_schedule(&schedule)?;
-
     let value = serde_json::to_value(&schedule)?;
 
     if json_output {
